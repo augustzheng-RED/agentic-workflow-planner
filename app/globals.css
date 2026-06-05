@@ -958,6 +958,13 @@ button {
   align-items: center;
 }
 
+.roku-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
 .roku-actions button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -978,6 +985,77 @@ button {
   border-radius: 8px;
   background: #0d1117;
   aspect-ratio: 16 / 9;
+}
+
+.roku-remote-section {
+  display: grid;
+  gap: 12px;
+}
+
+.roku-remote-panel,
+.roku-sequence-panel {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid rgba(23, 32, 42, 0.1);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.roku-remote-grid {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.roku-remote-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.roku-remote-button {
+  min-width: 72px;
+  border: 1px solid rgba(23, 32, 42, 0.12);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--ink);
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.roku-remote-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.roku-remote-button-primary {
+  background: #133d54;
+  border-color: #133d54;
+  color: #f4fbff;
+}
+
+.roku-sequence-summary {
+  margin: 0;
+  padding: 12px 12px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.roku-sequence-list {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.roku-sequence-panel .secondary-action {
+  justify-self: start;
+  margin: 0 12px 12px;
 }
 
 .roku-preview-frame {
@@ -1045,6 +1123,12 @@ button {
 
 .roku-debug-console pre span {
   display: block;
+}
+
+@media (min-width: 1080px) {
+  .roku-remote-section {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  }
 }
 
 .roku-preview-page {

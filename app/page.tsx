@@ -138,6 +138,13 @@ export default function Home() {
     ? tasks.filter((task) => task.runId === activeWorkflowRunId)
     : tasks.filter((task) => task.status === "in_progress");
 
+  function mergePromptIntoComposer(prompt: string) {
+    setInput((current) => {
+      const trimmedCurrent = current.trim();
+      return trimmedCurrent.length > 0 ? `${trimmedCurrent}\n\n${prompt}` : prompt;
+    });
+  }
+
   useEffect(() => {
     void restoreSession();
     restoreColumnLayout();
@@ -1385,6 +1392,7 @@ export default function Home() {
             <RokuDevelopPanel
               sessionId={sessionId}
               onScreenshotCaptured={setPendingScreenshot}
+              onVerificationPromptPrepared={mergePromptIntoComposer}
             />
           }
           afterContent={

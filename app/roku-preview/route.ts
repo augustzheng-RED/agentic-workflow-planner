@@ -193,25 +193,42 @@ function renderPreviewHtml(packageUrl: string, isEmbedded: boolean) {
       const packageUrl = ${JSON.stringify(packageUrl)};
       const statusNode = document.getElementById("status");
       const logsNode = document.getElementById("logs");
+      const displayWrap = document.querySelector(".display-wrap");
       const logs = ["Preview booting..."];
       let hasStarted = false;
+      const previewState = {
+        ready: false,
+        running: false,
+        lastKey: null
+      };
+
+      function postToParent(payload) {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage(payload, window.location.origin);
+        }
+      }
 
       function log(message) {
         logs.push(message);
         logsNode.textContent = logs.slice(-12).join("\\n");
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: "roku-preview-log", message }, window.location.origin);
-        }
+        postToParent({ type: "roku-preview-log", message });
       }
 
       function setStatus(message) {
         statusNode.textContent = message;
       }
 
+      function publishState() {
+        postToParent({
+          type: "roku-preview-state",
+          ready: previewState.ready,
+          running: previewState.running,
+          lastKey: previewState.lastKey
+        });
+      }
+
       function postScreenshotError(message) {
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: "roku-preview-screenshot-error", message }, window.location.origin);
-        }
+        postToParent({ type: "roku-preview-screenshot-error", message });
       }
 
       function captureScreenshot() {
@@ -226,30 +243,17 @@ function renderPreviewHtml(packageUrl: string, isEmbedded: boolean) {
           const mimeType = "image/jpeg";
           const dataUrl = display.toDataURL(mimeType, 0.92);
 
-          if (window.parent && window.parent !== window) {
-            window.parent.postMessage(
-              {
-                type: "roku-preview-screenshot",
-                dataUrl,
-                mimeType,
-                width: display.width,
-                height: display.height
-              },
-              window.location.origin
-            );
-          }
+          postToParent({
+            type: "roku-preview-screenshot",
+            dataUrl,
+            mimeType,
+            width: display.width,
+            height: display.height
+          });
         } catch (error) {
           postScreenshotError(error instanceof Error ? error.message : "Unable to capture screenshot.");
         }
       }
-
-      window.addEventListener("message", (event) => {
-        if (event.origin !== window.location.origin || !event.data || event.data.type !== "roku-preview-capture-screenshot") {
-          return;
-        }
-
-        captureScreenshot();
-      });
 
       window.addEventListener("codex-worker-created", (event) => {
         log("Worker created: " + event.detail);
@@ -265,6 +269,92 @@ function renderPreviewHtml(packageUrl: string, isEmbedded: boolean) {
         if (window.module && window.module.exports && window.module.exports.brs) return window.module.exports.brs;
         return undefined;
       }
+
+      function getKeySender() {
+        const brs = getBrs();
+        if (!brs || typeof brs.sendKeyPress !== "function") {
+          throw new Error("brs-engine remote key API is unavailable.");
+        }
+
+        return brs;
+      }
+
+      function focusDisplay() {
+        if (displayWrap instanceof HTMLElement) {
+          displayWrap.focus();
+        }
+      }
+
+      function sendRemoteKey(key, durationMs) {
+        const brs = getKeySender();
+        focusDisplay();
+        brs.sendKeyPress(key, typeof durationMs === "number" ? durationMs : 220);
+        previewState.lastKey = key;
+        postToParent({ type: "roku-preview-control", key });
+        publishState();
+      }
+
+      async function runSequence(steps, captureScreenshotAfter) {
+        if (!Array.isArray(steps) || steps.length === 0) {
+          throw new Error("No preview sequence steps were provided.");
+        }
+
+        for (const step of steps) {
+          if (!step || typeof step.key !== "string") {
+            continue;
+          }
+
+          sendRemoteKey(step.key, 220);
+          const delayAfterMs =
+            typeof step.delayAfterMs === "number" && Number.isFinite(step.delayAfterMs) ? step.delayAfterMs : 350;
+          await new Promise((resolve) => window.setTimeout(resolve, Math.max(120, delayAfterMs)));
+        }
+
+        if (captureScreenshotAfter) {
+          captureScreenshot();
+        }
+
+        postToParent({
+          type: "roku-preview-script-complete",
+          stepCount: steps.length,
+          capturedScreenshot: Boolean(captureScreenshotAfter)
+        });
+      }
+
+      window.addEventListener("message", (event) => {
+        if (event.origin !== window.location.origin || !event.data || typeof event.data.type !== "string") {
+          return;
+        }
+
+        if (event.data.type === "roku-preview-capture-screenshot") {
+          captureScreenshot();
+          return;
+        }
+
+        if (event.data.type === "roku-preview-send-key") {
+          try {
+            if (typeof event.data.key !== "string") {
+              throw new Error("No Roku key was provided.");
+            }
+
+            sendRemoteKey(event.data.key, event.data.durationMs);
+          } catch (error) {
+            log(error instanceof Error ? error.message : "Unable to send remote key.");
+          }
+          return;
+        }
+
+        if (event.data.type === "roku-preview-run-sequence") {
+          void runSequence(event.data.steps, event.data.captureScreenshotAfter).catch((error) => {
+            log(error instanceof Error ? error.message : "Unable to replay the preview sequence.");
+            postToParent({
+              type: "roku-preview-script-complete",
+              stepCount: Array.isArray(event.data.steps) ? event.data.steps.length : 0,
+              capturedScreenshot: false
+            });
+          });
+        }
+      });
 
       async function fetchArrayBuffer(url) {
         const response = await fetch(url, { cache: "no-store" });
@@ -297,10 +387,18 @@ function renderPreviewHtml(packageUrl: string, isEmbedded: boolean) {
           }
 
           log("Loaded brs-engine browser API.");
+          previewState.ready = true;
+          publishState();
           if (typeof brs.subscribe === "function") {
             brs.subscribe("codex-roku-preview", (eventName, payload) => {
               if (eventName === "started") {
                 hasStarted = true;
+                previewState.running = true;
+                publishState();
+              }
+              if (eventName === "closed") {
+                previewState.running = false;
+                publishState();
               }
               if (eventName !== "redraw") {
                 let formatted = "";
@@ -354,6 +452,9 @@ function renderPreviewHtml(packageUrl: string, isEmbedded: boolean) {
             }
           }, 4000);
         } catch (error) {
+          previewState.ready = false;
+          previewState.running = false;
+          publishState();
           setStatus("Preview limitation or load error");
           log(error && error.message ? error.message : "Preview failed to load.");
         }
